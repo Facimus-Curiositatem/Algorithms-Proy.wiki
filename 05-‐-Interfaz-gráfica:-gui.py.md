@@ -192,7 +192,7 @@ $$
 
 ---
 
-## 6. Manejo del mouse
+## 6. Manejo de eventos
 
 ## `_on_left_press(event)`
 
