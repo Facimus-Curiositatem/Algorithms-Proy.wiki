@@ -148,11 +148,11 @@ Este método:
 El tamaño del canvas se calcula con:
 
 $$
-width = cols \cdot CELL\_SIZE + 2 \cdot GRID\_PADDING
+width = cols \cdot CELL\_{SIZE} + 2 \cdot GRID\_{PADDING}
 $$
 
 $$
-height = rows \cdot CELL\_SIZE + 2 \cdot GRID\_PADDING
+height = rows \cdot CELL\_{SIZE} + 2 \cdot GRID\_{PADDING}
 $$
 
 ---
