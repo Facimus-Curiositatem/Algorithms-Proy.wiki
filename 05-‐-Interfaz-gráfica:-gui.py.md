@@ -14,12 +14,15 @@ La interfaz permite:
 - Validar una solución manual.
 - Solicitar una pista.
 - Resolver el puzzle con el solucionador sintético.
+- Ejecutar visualmente los algoritmos de fuerza bruta, greedy y DP.
+- Observar en tiempo real las estructuras internas usadas por los algoritmos.
 
 La relación principal del archivo es:
 
 ```text
 gui.py -> parser.py -> puzzle.py
 gui.py -> solver.py -> puzzle.py
+gui.py -> visual_solver.py -> puzzle.py
 ```
 
 ---
@@ -32,7 +35,7 @@ La clase principal es:
 class ShikakuApp:
 ```
 
-Esta clase administra la ventana, el canvas, los botones y el estado visual del juego.
+Esta clase administra la ventana, el canvas, los botones, el panel lateral y el estado visual del juego.
 
 Sus atributos principales son:
 
@@ -43,8 +46,12 @@ Sus atributos principales son:
 | `placements` | Rectángulos colocados en el tablero |
 | `drag_start` | Celda donde inicia el arrastre del mouse |
 | `drag_preview_id` | Rectángulo temporal mostrado durante el arrastre |
+| `highlight_rect` | Rectángulo resaltado durante pistas o visualización |
+| `visual_running` | Indica si hay una ejecución visual activa |
+| `visual_step_iterator` | Iterador de pasos del algoritmo visual |
+| `visual_log` | Historial corto de eventos recientes |
 
-`placements` almacena objetos `Rectangle`, los cuales representan las regiones seleccionadas por el usuario o generadas por el solver.
+`placements` almacena objetos `Rectangle`, los cuales representan las regiones seleccionadas por el usuario o generadas por los algoritmos.
 
 ---
 
@@ -68,22 +75,29 @@ Incluye las acciones principales:
 - `Demo`
 - `Clear`
 - `Validate`
-- `Solve (synthetic)`
+- `Solve (CSP)`
 - `Hint`
+- `Visual BF`
+- `Visual Greedy`
+- `Visual DP`
+- `Stop`
 
 Cada botón llama a un método `cmd_*`, encargado de ejecutar una acción concreta sobre el tablero.
+
+Los botones visuales ejecutan algoritmos paso a paso usando `VisualSolverRunner`.
 
 ---
 
 ## `_build_canvas()`
 
-Crea el canvas donde se dibuja el tablero.
+Crea el área principal de trabajo.
 
-```python
-self.canvas = tk.Canvas(...)
-```
+Esta sección contiene:
 
-También registra los eventos del mouse:
+- El `Canvas` donde se dibuja el tablero.
+- El panel lateral `Algorithm state`, donde se muestran las estructuras internas del algoritmo.
+
+El canvas registra los eventos del mouse:
 
 ```python
 <Button-1>
@@ -105,8 +119,8 @@ Esta barra muestra mensajes sobre el estado actual del juego, por ejemplo:
 ```text
 Loaded puzzle
 Rectangle removed
-Correct! The puzzle is solved.
-No solution found
+Running visual algorithm: greedy
+Visual algorithm finished
 ```
 
 ---
@@ -123,11 +137,13 @@ def set_puzzle(self, puzzle: Puzzle) -> None:
 
 Este método:
 
-1. Guarda el puzzle recibido.
-2. Limpia los rectángulos colocados.
-3. Ajusta el tamaño del canvas.
-4. Redibuja el tablero.
-5. Actualiza la barra de estado.
+1. Detiene cualquier visualización activa.
+2. Guarda el puzzle recibido.
+3. Limpia los rectángulos colocados.
+4. Limpia el rectángulo resaltado.
+5. Ajusta el tamaño del canvas.
+6. Redibuja el tablero.
+7. Actualiza el panel lateral y la barra de estado.
 
 El tamaño del canvas se calcula con:
 
@@ -182,7 +198,7 @@ Convierte una celda del tablero en coordenadas de pixeles.
 def _cell_to_pixel(self, row: int, col: int) -> Tuple[int, int, int, int]:
 ```
 
-Este método se usa para dibujar celdas, rectángulos y pistas en el canvas.
+Este método se usa para dibujar celdas, rectángulos, pistas y resaltados.
 
 Su complejidad es:
 
@@ -290,6 +306,7 @@ Este método:
 2. Dibuja los rectángulos colocados.
 3. Dibuja las líneas de la grilla.
 4. Dibuja las pistas numéricas.
+5. Dibuja el rectángulo resaltado, si existe.
 
 Si el tablero tiene $N = rows \cdot cols$ celdas y $k$ rectángulos colocados, el costo aproximado es:
 
@@ -315,13 +332,12 @@ Después llama a `set_puzzle()` para mostrarlo en la interfaz.
 
 ## `cmd_clear()`
 
-Limpia todos los rectángulos colocados.
+Limpia todos los rectángulos colocados, borra el resaltado y actualiza el panel lateral.
 
 ```python
 self.placements.clear()
+self.highlight_rect = None
 ```
-
-Luego redibuja el tablero.
 
 ---
 
@@ -358,7 +374,7 @@ $$
 
 ## `cmd_solve()`
 
-Ejecuta el solucionador sintético.
+Ejecuta el solucionador sintético principal.
 
 ```python
 solver = ShikakuSolver(self.puzzle)
@@ -385,11 +401,105 @@ El método:
 2. Busca un rectángulo correcto que aún no esté colocado.
 3. Elimina rectángulos que se sobreponen con esa pista.
 4. Agrega el rectángulo correcto.
-5. Redibuja el tablero.
+5. Resalta el rectángulo agregado.
+6. Redibuja el tablero.
 
 ---
 
-## 10. Buenas prácticas usadas
+## 10. Visualización de algoritmos
+
+## `cmd_visual_algorithm(algorithm)`
+
+Ejecuta visualmente un algoritmo sobre el puzzle cargado.
+
+```python
+def cmd_visual_algorithm(self, algorithm: str) -> None:
+```
+
+Los algoritmos disponibles son:
+
+```text
+brute_force
+greedy
+dp
+```
+
+El método crea un `VisualSolverRunner` y obtiene un iterador de pasos:
+
+```python
+runner = VisualSolverRunner(self.puzzle)
+self.visual_step_iterator = iter(
+    runner.steps(algorithm=algorithm, time_limit=30.0)
+)
+```
+
+Cada paso representa un evento del algoritmo.
+
+---
+
+## `cmd_stop_visual()`
+
+Detiene la ejecución visual activa.
+
+```python
+self.visual_running = False
+self.visual_step_iterator = None
+```
+
+---
+
+## `_consume_visual_step()`
+
+Consume un paso del algoritmo visual.
+
+El método usa:
+
+```python
+self.root.after(self.visual_delay_ms, self._consume_visual_step)
+```
+
+Esto permite actualizar la interfaz paso a paso sin congelar la ventana.
+
+---
+
+## `_apply_visual_step(step)`
+
+Aplica un paso visual sobre el tablero.
+
+Este método:
+
+1. Actualiza los rectángulos colocados.
+2. Actualiza el rectángulo resaltado.
+3. Guarda el evento en `visual_log`.
+4. Redibuja el tablero.
+5. Actualiza el panel lateral.
+6. Actualiza la barra de estado.
+
+---
+
+## `_update_visual_panel(step)`
+
+Actualiza el panel lateral `Algorithm state`.
+
+El panel muestra:
+
+- Algoritmo.
+- Evento actual.
+- Mensaje.
+- Candidatos generados.
+- Nodos visitados.
+- Backtracks.
+- Memo hits.
+- Estados memorizados.
+- Celdas ocupadas.
+- Pistas restantes.
+- Clue actual.
+- Rectángulo actual.
+- Eventos recientes.
+
+---
+
+## 11. Buenas prácticas usadas
 
 ## Separación de responsabilidades
 
@@ -407,6 +517,12 @@ La solución sintética se obtiene mediante:
 ShikakuSolver(puzzle).solve()
 ```
 
+La visualización paso a paso se obtiene mediante:
+
+```python
+VisualSolverRunner(puzzle)
+```
+
 ---
 
 ## Programación dirigida por eventos
@@ -418,6 +534,7 @@ La interfaz responde a eventos del usuario:
 - Soltar mouse.
 - Clic derecho.
 - Botones.
+- Pasos programados con `root.after(...)`.
 
 Este enfoque es natural para aplicaciones gráficas con `tkinter`.
 
@@ -434,17 +551,18 @@ Rectangle
 Solution
 ```
 
-Esto mantiene consistencia entre la GUI, la CLI, el parser y el solver.
+Esto mantiene consistencia entre la GUI, la CLI, el parser y los algoritmos.
 
 ---
 
 ## Bajo acoplamiento
 
-La GUI se comunica con las demás capas usando sus APIs públicas:
+La GUI se comunica con las demás capas usando APIs públicas:
 
 ```text
 load_puzzle()
 ShikakuSolver.solve()
+VisualSolverRunner.steps()
 Solution.is_valid()
 Rectangle.overlaps()
 Rectangle.contains()
@@ -454,20 +572,27 @@ Rectangle.contains()
 
 ## Feedback visual
 
-La interfaz actualiza el tablero y la barra de estado después de cada acción relevante.
+La interfaz actualiza el tablero, el resaltado, el panel lateral y la barra de estado después de cada acción relevante.
 
-Esto permite que el usuario entienda el resultado de sus acciones durante el juego.
+Esto permite observar tanto la solución construida como las estructuras internas usadas por cada algoritmo.
 
 ---
 
-## 11. Relación con el enfoque algorítmico
+## 12. Relación con el enfoque algorítmico
 
-La interfaz permite observar el resultado del solver sobre el tablero.
+La interfaz permite ejecutar y observar diferentes algoritmos sobre el mismo tablero.
 
-El flujo general es:
+El flujo general para la visualización es:
 
 ```text
-usuario -> gui.py -> solver.py -> Solution -> gui.py
+usuario -> gui.py -> visual_solver.py -> VisualStep -> gui.py
 ```
 
-Esto permite probar soluciones completas, pistas parciales y validaciones manuales usando el mismo modelo de dominio del proyecto.
+Cada `VisualStep` actualiza:
+
+- El tablero.
+- El rectángulo actual.
+- Las estadísticas.
+- El panel de estructuras.
+
+Esto permite comparar fuerza bruta, greedy y DP desde la misma interfaz gráfica.
